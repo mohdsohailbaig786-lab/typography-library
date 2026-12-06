@@ -1,9 +1,9 @@
 {
-  "families": 1126,
-  "arabic": 65,
-  "font_bytes": 42654218,
+  "families": 1146,
+  "arabic": 85,
+  "font_bytes": 43370550,
   "categories": {
-    "Arabic / Urdu": 47,
+    "Arabic / Urdu": 65,
     "Blackletter / Gothic": 11,
     "Brush / Marker": 26,
     "Condensed / Tall": 23,
@@ -12,11 +12,11 @@
     "Handwriting / Script": 291,
     "Horror / Spooky": 12,
     "Kids / Comic": 22,
-    "Kufi": 6,
+    "Kufi": 7,
     "Luxury / Elegant": 30,
     "Monospace": 63,
     "Naskh": 7,
-    "Nastaliq": 3,
+    "Nastaliq": 4,
     "Outline": 13,
     "Pixel / Game": 25,
     "Retro / Vintage": 27,
@@ -33,6 +33,12 @@
     "nahid": "no full upstream OFL license in archive",
     "tanha": "no full upstream OFL license in archive",
     "dejavu-mono": "npm: missing full OFL text; CDN: missing full OFL text",
-    "dejavu-math": "npm: missing full OFL text; CDN: missing full OFL text"
+    "dejavu-math": "npm: missing full OFL text; CDN: missing full OFL text",
+    "Noqte": "no eligible regular Arabic WOFF2 or safely convertible source",
+    "Fandogh": "no eligible regular Arabic WOFF2 or safely convertible source",
+    "Parsimatn": "no eligible regular Arabic WOFF2 or safely convertible source",
+    "Ordibehesht": "no eligible regular Arabic WOFF2 or safely convertible source",
+    "Kuhmard": "no eligible regular Arabic WOFF2 or safely convertible source",
+    "Kanoon": "no eligible regular Arabic WOFF2 or safely convertible source"
   }
 }
