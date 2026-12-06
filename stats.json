@@ -1,0 +1,35 @@
+{
+  "families": 416,
+  "arabic": 57,
+  "font_bytes": 13030504,
+  "categories": {
+    "Arabic / Urdu": 41,
+    "Naskh": 7,
+    "Ruqaa": 2,
+    "Nastaliq": 2,
+    "Kufi": 5,
+    "Display / Poster": 39,
+    "Sans": 62,
+    "Serif": 44,
+    "Handwriting / Script": 43,
+    "Slab Serif": 11,
+    "Stencil": 6,
+    "Tattoo / Old English": 8,
+    "Monospace": 18,
+    "Condensed / Tall": 11,
+    "Blackletter / Gothic": 8,
+    "Techno / Sci-fi": 12,
+    "Kids / Comic": 12,
+    "Luxury / Elegant": 14,
+    "Sports / Athletic": 9,
+    "Outline": 7,
+    "Retro / Vintage": 15,
+    "Horror / Spooky": 8,
+    "Brush / Marker": 13,
+    "Pixel / Game": 12,
+    "Graffiti / Urban": 7
+  },
+  "skipped": [
+    "chiron-sung-hk"
+  ]
+}
