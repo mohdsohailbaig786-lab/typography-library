@@ -1,0 +1,127 @@
+name: Enrich Arabic and Urdu typography
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/arabic.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  expand:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install fonttools brotli
+      - name: Verify licenses and vendor WOFF2 files
+        run: |
+          python3 - <<'PY'
+          import collections, concurrent.futures as cf, io, json, pathlib, re, tarfile, time, urllib.request, zipfile
+          P=pathlib.Path('.')
+          def read(url):
+              for n in range(2):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'TypographyLibrary-vendor'}),timeout=24) as r: return r.read()
+                  except Exception:
+                      if n: raise
+                      time.sleep(1)
+          def decode(url): return json.loads(read(url))
+          fonts=json.loads((P/'catalog.js').read_text().strip().removeprefix('const fonts = ').removesuffix(';'))
+          old={f['id'] for f in fonts}
+          names={re.sub(r'[^a-z0-9]','',f['name'].lower()) for f in fonts}
+          size=sum(p.stat().st_size for p in P.glob('**/*') if p.is_file() and '.git' not in p.parts)
+          limit=145_000_000
+          skipped={}
+          def add(result):
+              global size
+              f,data,lic=result
+              key=re.sub(r'[^a-z0-9]','',f['name'].lower())
+              if f['id'] in old or key in names: return
+              if size+len(data)+len(lic)>limit:
+                  skipped[f['id']]='size ceiling'; return
+              (P/f['file']).write_bytes(data); (P/f['lic']).write_bytes(lic)
+              size+=len(data)+len(lic); fonts.append(f); old.add(f['id']); names.add(key)
+          def asset(i,name,category,ar,weight,data,lic,source,subset,license):
+              if data[:4]!=b'wOF2': raise ValueError('not WOFF2')
+              plain=lic.upper()
+              if license=='OFL-1.1' and not (b'SIL OPEN FONT LICENSE' in plain and b'PERMISSION' in plain): raise ValueError('missing full OFL text')
+              if license=='Apache-2.0' and not (b'APACHE LICENSE' in plain and b'VERSION 2.0' in plain): raise ValueError('missing full Apache text')
+              return {'id':i,'name':name,'cat':category,'ar':ar,'weight':weight,'license':license,'subset':subset,'file':f'fonts/{i}-{subset}-{weight}-normal.woff2','lic':f'licenses/{i}.txt','source':source},data,lic
+          
+          from fontTools.ttLib import TTFont
+          from fontTools.varLib.instancer import instantiateVariableFont
+          projects=[
+          ('dastyar-io/dastkhat-font','Dastkhat'),('MohamadDarvishi/Arad','Arad'),('font-store/BehdadFont','Behdad'),('MDarvishi5124/Unixel','Unixel'),('font-store/NikaFont','Nika'),('font-store/GanjnamehFont','Ganjnameh'),('MDarvishi5124/Sorena','Sorena'),('MohamadDarvishi/Rooyin','Rooyin'),('font-store/FarbodFont','Farbod'),('mehdisadeghi/Noqte','Noqte'),('MohamadDarvishi/Ario','Ario'),('font-store/ShahabFont','Shahab'),('font-store/NoonFont','Noon'),('font-store/font-MiladAzad','MiladAzad'),('font-store/font-Iranian','Iranian'),('aminabedi68/Fandogh','Fandogh'),('font-store/font-VizhehAzad','VizhehAzad'),('SajadKazemi/parsimatn','Parsimatn'),('font-store/Font-Ordibehesht','Ordibehesht'),('PIIIX-org/satare-kufic','Satare Kufic'),('azrast-type/kuhmard','Kuhmard'),('Tarobish/Kanoon','Kanoon'),('saeed1339/Paya-font','Paya'),('AlirezaParsi/NastaliqKhodkar','Nastaliq Khodkar'),('typeagm/Montserrat-Arabic','Montserrat Arabic')]
+          key=lambda s:re.sub(r'[^a-z0-9]','',s.lower())
+          def fonts_in(z):
+              return [p for p in z.namelist() if pathlib.PurePosixPath(p).suffix.lower() in ('.woff2','.otf','.ttf') and not re.search(r'bold|light|heavy|italic|oblique|thin|medium|black|semibold|latin.only|/mono/|-fd|/fd/|test|demo',p,re.I)]
+          def candidate(repo,name):
+              i=re.sub(r'[^a-z0-9]+','-',name.lower()).strip('-'); ars=[]
+              for branch in ('main','master'):
+                  u='https://codeload.github.com/'+repo+'/zip/refs/heads/'+branch
+                  try: ars.append((zipfile.ZipFile(io.BytesIO(read(u))),u)); break
+                  except Exception: pass
+              if not ars: raise ValueError('source archive unavailable on main or master')
+              try:
+                  rel=decode('https://api.github.com/repos/'+repo+'/releases/latest')
+                  for a in rel['assets']:
+                      if a['name'].lower().endswith('.zip'):
+                          u=a['browser_download_url']; ars.append((zipfile.ZipFile(io.BytesIO(read(u))),u)); break
+              except Exception: pass
+              lic=None
+              for z,u in ars:
+                  for p in sorted(z.namelist(),key=lambda p:(p.count('/'),len(p))):
+                      if not re.fullmatch(r'ofl(\.txt|\.md)?|licen[cs]e(\.txt|\.md)?|sil open font license\.txt',pathlib.PurePosixPath(p).name.lower()): continue
+                      b=z.read(p)
+                      if b'SIL OPEN FONT LICENSE' in b.upper() and b'PERMISSION' in b.upper(): lic=b; break
+                  if lic: break
+              if not lic: raise ValueError('full upstream OFL text not verified')
+              reserved=re.search(br'reserved font names?',lic.upper().split(b'PREAMBLE',1)[0],re.I)
+              paths=[(p,z,u) for z,u in ars for p in fonts_in(z) if key(name) in key(pathlib.PurePosixPath(p).name)]
+              paths.sort(key=lambda e:(not e[0].lower().endswith('.woff2'), 'regular' not in e[0].lower(), len(e[0])))
+              for p,z,u in paths[:25]:
+                  try:
+                      b=z.read(p); t=TTFont(io.BytesIO(b)); cmap=t.getBestCmap() or {}
+                      if not all(ord(c) in cmap for c in 'فكرآخت'): continue
+                      if 'fvar' in t or t.flavor!='woff2':
+                          if reserved: continue
+                          if 'fvar' in t:
+                              axes={a.axisTag: (max(a.minValue,min(400,a.maxValue)) if a.axisTag=='wght' else a.defaultValue) for a in t['fvar'].axes}
+                              t=instantiateVariableFont(t,axes,inplace=True)
+                          t.flavor='woff2'; buf=io.BytesIO(); t.save(buf); b=buf.getvalue()
+                      weight=t['OS/2'].usWeightClass
+                      if not 300<=weight<=500: continue
+                      return asset(i,name,'Kufi' if 'kufic' in i else 'Nastaliq' if 'nastaliq' in i else 'Arabic / Urdu',True,weight,b,lic,u,'arabic','OFL-1.1')
+                  except Exception: continue
+              raise ValueError('no eligible regular Arabic WOFF2 or safely convertible source')
+          with cf.ThreadPoolExecutor(max_workers=8) as ex:
+              for (repo,name),job in zip(projects,[ex.submit(candidate,*item) for item in projects]):
+                  try: add(job.result())
+                  except Exception as e: skipped[name]=str(e)
+          try:
+              info=decode('https://api.github.com/repos/google/fonts/contents/ofl/firjar/OFL.txt')
+              import base64
+              lic=base64.b64decode(info['content'])
+              u='https://fonts.gstatic.com/s/firjar/v1/zOLX4pnEn71A-obA6b9jAVX_vPVGiCKiRhyjE_DCMxM2Xrx3Y8lAkZbsIA.woff2'
+              add(asset('firjar','Firjar','Arabic / Urdu',True,400,read(u),lic,u,'arabic','OFL-1.1'))
+          except Exception as e: skipped['firjar']=str(e)
+          prior=json.loads((P/'stats.json').read_text()).get('skipped',{})
+          if isinstance(prior,dict): skipped={**prior,**skipped}
+          fonts.sort(key=lambda f:(not f['ar'],f['name'].casefold()))
+          (P/'catalog.js').write_text('const fonts = '+json.dumps(fonts,ensure_ascii=True)+';')
+          counts=collections.Counter(f['cat'] for f in fonts)
+          (P/'stats.json').write_text(json.dumps({'families':len(fonts),'arabic':sum(f['ar'] for f in fonts),'font_bytes':sum((P/f['file']).stat().st_size for f in fonts),'categories':dict(sorted(counts.items())),'skipped':skipped},indent=2)+'\n')
+          assert len(fonts)>=1000
+          for path in ('index.html','sw.js'):
+              p=P/path; s=p.read_text(); s=s.replace('typography-library-v2','typography-library-v3'); p.write_text(s)
+          p=P/'sw.js'; s=p.read_text(); s=s.replace("caches.delete('typography-library-v1').then(()=>self.clients.claim())","Promise.all(['typography-library-v1','typography-library-v2'].map(k=>caches.delete(k))).then(()=>self.clients.claim())"); p.write_text(s)
+          print(len(fonts),'families; Arabic/Urdu:',sum(f['ar'] for f in fonts),'categories:',dict(counts),'skips:',skipped)
+          PY
+      - name: Commit verified static assets to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- catalog.js stats.json index.html sw.js fonts licenses
+          git diff --cached --quiet || git commit -m 'Add verified Arabic and Urdu typefaces'
+          git push origin HEAD:main
