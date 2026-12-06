@@ -1,0 +1,146 @@
+name: Expand typography catalog
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/expand.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  expand:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify licenses and vendor WOFF2 files
+        run: |
+          python3 - <<'PY'
+          import collections, concurrent.futures as cf, io, json, pathlib, re, tarfile, time, urllib.request, zipfile
+          P=pathlib.Path('.')
+          def read(url):
+              for n in range(2):
+                  try:
+                      with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'TypographyLibrary-vendor'}),timeout=24) as r: return r.read()
+                  except Exception:
+                      if n: raise
+                      time.sleep(1)
+          def decode(url): return json.loads(read(url))
+          fonts=json.loads((P/'catalog.js').read_text().strip().removeprefix('const fonts = ').removesuffix(';'))
+          old={f['id'] for f in fonts}
+          names={re.sub(r'[^a-z0-9]','',f['name'].lower()) for f in fonts}
+          size=sum(p.stat().st_size for p in P.glob('**/*') if p.is_file() and '.git' not in p.parts)
+          limit=145_000_000
+          skipped={}
+          def add(result):
+              global size
+              f,data,lic=result
+              key=re.sub(r'[^a-z0-9]','',f['name'].lower())
+              if f['id'] in old or key in names: return
+              if size+len(data)+len(lic)>limit:
+                  skipped[f['id']]='size ceiling'; return
+              (P/f['file']).write_bytes(data); (P/f['lic']).write_bytes(lic)
+              size+=len(data)+len(lic); fonts.append(f); old.add(f['id']); names.add(key)
+          def asset(i,name,category,ar,weight,data,lic,source,subset,license):
+              if data[:4]!=b'wOF2': raise ValueError('not WOFF2')
+              plain=lic.upper()
+              if license=='OFL-1.1' and not (b'SIL OPEN FONT LICENSE' in plain and b'PERMISSION' in plain): raise ValueError('missing full OFL text')
+              if license=='Apache-2.0' and not (b'APACHE LICENSE' in plain and b'VERSION 2.0' in plain): raise ValueError('missing full Apache text')
+              return {'id':i,'name':name,'cat':category,'ar':ar,'weight':weight,'license':license,'subset':subset,'file':f'fonts/{i}-{subset}-{weight}-normal.woff2','lic':f'licenses/{i}.txt','source':source},data,lic
+          external=[('rastikerdar/shabnam-font','Shabnam','Arabic / Urdu'),('rastikerdar/sahel-font','Sahel','Arabic / Urdu'),('rastikerdar/samim-font','Samim','Arabic / Urdu'),('rastikerdar/nahid-font','Nahid','Arabic / Urdu'),('rastikerdar/gandom-font','Gandom','Arabic / Urdu'),('rastikerdar/tanha-font','Tanha','Arabic / Urdu'),('aminabedi68/Mikhak','Mikhak','Arabic / Urdu'),('aiaf/kawkab-mono','Kawkab Mono','Arabic / Urdu'),('zadstack/zad-font','Zad','Arabic / Urdu'),('silnrsi/font-awami','Awami Nastaliq','Nastaliq')]
+          def project(item):
+              repo,name,category=item
+              i=name.lower().replace(' ','-')
+              try:
+                  meta=decode('https://api.github.com/repos/'+repo)
+                  branch=meta['default_branch']
+                  top=read('https://codeload.github.com/'+repo+'/zip/refs/heads/'+branch)
+                  src=zipfile.ZipFile(io.BytesIO(top))
+                  archives=[src]; urls=[]
+                  try:
+                      rel=decode('https://api.github.com/repos/'+repo+'/releases/latest')
+                      urls=[a['browser_download_url'] for a in rel['assets'] if a['name'].lower().endswith('.zip') and 'source' not in a['name'].lower()][:3]
+                  except Exception: pass
+                  if i=='awami-nastaliq': urls+=['https://software.sil.org/downloads/r/awami/AwamiNastaliq-3.500.zip']
+                  for url in urls:
+                      try: archives.insert(0,zipfile.ZipFile(io.BytesIO(read(url))))
+                      except Exception: pass
+                  license_paths=lambda z: sorted([p for p in z.namelist() if pathlib.PurePosixPath(p).name.lower() in ('ofl.txt','license','license.txt','license.md','ofl','sil open font license.txt')],key=lambda p:(p.count('/'),len(p)))
+                  for z in archives:
+                      for path in license_paths(z):
+                          lic=z.read(path)
+                          if b'SIL OPEN FONT LICENSE' in lic.upper() and b'PERMISSION' in lic.upper(): break
+                      else: continue
+                      break
+                  else: raise ValueError('no full upstream OFL license in archive')
+                  def rank(p):
+                      n=p.lower(); return (('regular' not in n and '400' not in n),n.count('/'),len(n))
+                  for z in archives:
+                      web=sorted([p for p in z.namelist() if p.lower().endswith('.woff2') and not re.search(r'bold|italic|medium|heavy|black|light|semibold|thin|extrabold|variable|latin-only|-fd|/fd/',p,re.I)],key=rank)
+                      for p in web:
+                          if re.sub(r'[^a-z0-9]','',i) not in re.sub(r'[^a-z0-9]','',pathlib.PurePosixPath(p).name.lower()): continue
+                          add(asset(i,name,category,True,400,z.read(p),lic,'https://github.com/'+repo,'arabic','OFL-1.1')); return
+                  raise ValueError('no suitable upstream regular WOFF2')
+              except Exception as e: skipped[i]=str(e)
+          for item in external: project(item)
+          for f in fonts:
+              if f['id']=='qahiri': f['cat']='Kufi'
+              if f['id'] in ('ruwudu','parastoo','scheherazade-new','lateef','amiri','amiri-quran','noto-naskh-arabic'): f['cat']='Naskh'
+          manual={
+          'Slab Serif':'alegreya-sc bitter-pro crete-round martel patua-one slabo-13px slabo-27px bevan yeseva-one copse eczar faustina merriweather alegreya noticia-text inika podkova rokkitt habibi average',
+          'Luxury / Elegant':'baskervville baskervville-sc bellefair coquille cormorant-infant cormorant-sc cormorant-unicase cormorant-upright cinzel-decorative bodoni-moda-sc playfair-display-sc gfs-bodoni lustria marcellus-sc viaoda-libre mrs-saint-delafield ballet imperial-script luxurious-script italiana the-nautigal',
+          'Brush / Marker':'knewave rubik-vinyl rubik-beastly akaya-telivigala berkshire-swash east-sea-dokdo nanum-brush-script yuji-boku yuji-mai yomogi sling cursive oleo-script-swash-caps shalimar moo-lah-lah cedarville-cursive kristi mansalva single-day',
+          'Blackletter / Gothic':'jacquarda-bastarda-9 jacquarda-bastarda-9-chart tanstein grenze-gotisch grenze macondo-swash-caps xanh-mono',
+          'Retro / Vintage':'ranchers bungee-hairline vast-shadow stalinist-one smythe ribeye-marrow ribeye tilt-warp shrikhand ruslan-display groove-gothic ewert cherry-cream-soda glass-antiqua flintstones volkhov diplomata diplomata-sc caesar-dressing vast-shadow',
+          'Techno / Sci-fi':'electrolize share-tech share-tech-mono tomorrow electrolize icebreaker ant-design-speak kone switzer genos bruno-ace bruno-ace-sc iceberg furore sulco rubik-mono-one gemunu-libre audio-nugget',
+          'Pixel / Game':'jersey-10-charted jersey-15-charted jersey-20-charted jersey-25-charted micro-5-charted bitcount-grid-double bitcount-grid-single bitcount-prop-double bitcount-prop-single bitcount-single bitcount-double bitcount-prop-single-ink bitcount-grid-single-ink bitcount-single-ink doodle-pixel',
+          'Condensed / Tall':'saira-condensed saira-extra-condensed saira-semi-condensed archivo-narrow pt-sans-narrow open-sans-condensed barlow-condensed big-shoulders big-shoulders-display big-shoulders-text anton-sc smooch-sans telex economica wire-one pathaway-gothic one carlito',
+          'Outline':'codystar zen-tokyo-zoo rubik-lines ribeye-marrow snowburst-one monofett rubik-distressed fredericka-the-great rubik-glitch-pop rebel',
+          'Kids / Comic':'comic-relief boogaloo slackey titan-one cherry-bomb-one daruma-drop-one mochiy-pop-one mochiy-pop-p-one dyna-puff jolly-lodger gamja-flower bubblegum-sans love-ya-like-a-sister cherry-cream-soda short-stack sniglet',
+          'Horror / Spooky':'eagle-lake astloch jolly-lodger metal-mania aladin mystery-quest changa-one nosifer fruktur rubik-melted rubik-bubbles',
+          'Graffiti / Urban':'rubik-gemstones rubik-storm rubik-scribble rubik-grime rubik-marker-hatch sedgwick-ave-display protest-guerrilla protest-strike protest-riot protest-revolution',
+          'Tattoo / Old English':'fondamento medivalsharp im-fell-english-sc im-fell-dw-pica-sc new-rocker unifrakturmaguntia ',
+          'Sports / Athletic':'varsity jersey-10 racing-sans-one quantico teko black-ops-one graduate faster-one rubik-one bebas-neue kenia bungee-spice protest-strike rajdhani',
+          'Stencil':'wallpoet black-ops-one big-shoulders-stencil sirin-stencil allerta-stencil big-shoulders-stencil-display big-shoulders-stencil-text',
+          }
+          styles={i:c for c,ids in manual.items() for i in ids.split()}
+          style_defaults={'serif':'Serif','sans-serif':'Sans','display':'Display / Poster','handwriting':'Handwriting / Script','monospace':'Monospace'}
+          meta=decode('https://api.fontsource.org/v1/fonts')
+          pool=[]
+          for m in meta:
+              i=m['id']; subs=m['subsets']; ar='arabic' in subs
+              if i in old or not re.fullmatch('[a-z0-9-]+',i) or m['license'] not in ('OFL-1.1','Apache-2.0') or 'normal' not in m['styles'] or not m['weights'] or m['category'] not in style_defaults or not (ar or 'latin' in subs): continue
+              m['ar']=ar; m['tag']='Arabic / Urdu' if ar else styles.get(i,style_defaults[m['category']]); pool.append(m)
+          counts=collections.Counter(f['cat'] for f in fonts)
+          pool.sort(key=lambda m:(not m['ar'],m['id'] not in styles,counts[m['tag']],m['type']!='google',m['id']))
+          def acquire(m):
+              i=m['id']; weight=min(m['weights'],key=lambda x:abs(x-400)); subset='arabic' if m['ar'] else 'latin'
+              npm=decode('https://registry.npmjs.org/@fontsource%2f'+i+'/latest')
+              url=npm['dist']['tarball']
+              if not url.startswith('https://registry.npmjs.org/@fontsource/'): raise ValueError('unexpected source')
+              with tarfile.open(fileobj=io.BytesIO(read(url)),mode='r:gz') as z:
+                  data=z.extractfile(f'package/files/{i}-{subset}-{weight}-normal.woff2').read(); lic=z.extractfile('package/LICENSE').read()
+              return asset(i,m['family'],m['tag'],m['ar'],weight,data,lic,url,subset,m['license'])
+          with cf.ThreadPoolExecutor(max_workers=20) as ex:
+              while pool and (len(fonts)<1150 or pool[0]['ar']):
+                  batch,pool=pool[:80],pool[80:]
+                  for m,job in zip(batch,[ex.submit(acquire,m) for m in batch]):
+                      try: add(job.result())
+                      except Exception as e: skipped[m['id']]=str(e)
+          assert len(fonts)>=1000
+          fonts.sort(key=lambda f:(not f['ar'],f['name'].casefold()))
+          (P/'catalog.js').write_text('const fonts = '+json.dumps(fonts,ensure_ascii=True)+';')
+          counts=collections.Counter(f['cat'] for f in fonts)
+          (P/'stats.json').write_text(json.dumps({'families':len(fonts),'arabic':sum(f['ar'] for f in fonts),'font_bytes':sum((P/f['file']).stat().st_size for f in fonts),'categories':dict(sorted(counts.items())),'skipped':skipped},indent=2)+'\n')
+          for path in ('index.html','sw.js'):
+              p=P/path; s=p.read_text(); s=s.replace('typography-library-v1','typography-library-v2'); p.write_text(s)
+          p=P/'sw.js'; s=p.read_text(); s=s.replace('self.clients.claim()',"caches.delete('typography-library-v1').then(()=>self.clients.claim())"); p.write_text(s)
+          print(len(fonts),'families; Arabic/Urdu:',sum(f['ar'] for f in fonts),'categories:',dict(counts),'skips:',skipped)
+          PY
+      - name: Commit verified static assets to main
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- catalog.js stats.json index.html sw.js fonts licenses
+          git diff --cached --quiet || git commit -m 'Expand the self-hosted typography catalog'
+          git push origin HEAD:main
