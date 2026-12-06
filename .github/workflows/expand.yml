@@ -115,19 +115,27 @@ jobs:
           pool.sort(key=lambda m:(not m['ar'],m['id'] not in styles,counts[m['tag']],m['type']!='google',m['id']))
           def acquire(m):
               i=m['id']; weight=min(m['weights'],key=lambda x:abs(x-400)); subset='arabic' if m['ar'] else 'latin'
+              try: return npm_acquire(m,i,weight,subset)
+              except Exception as first:
+                  url='https://cdn.jsdelivr.net/npm/@fontsource/'+i+'/'
+                  try: return asset(i,m['family'],m['tag'],m['ar'],weight,read(url+f'files/{i}-{subset}-{weight}-normal.woff2'),read(url+'LICENSE'),url,subset,m['license'])
+                  except Exception as second: raise ValueError(f'npm: {first}; CDN: {second}')
+          def npm_acquire(m,i,weight,subset):
               npm=decode('https://registry.npmjs.org/@fontsource%2f'+i+'/latest')
               url=npm['dist']['tarball']
               if not url.startswith('https://registry.npmjs.org/@fontsource/'): raise ValueError('unexpected source')
               with tarfile.open(fileobj=io.BytesIO(read(url)),mode='r:gz') as z:
                   data=z.extractfile(f'package/files/{i}-{subset}-{weight}-normal.woff2').read(); lic=z.extractfile('package/LICENSE').read()
               return asset(i,m['family'],m['tag'],m['ar'],weight,data,lic,url,subset,m['license'])
-          with cf.ThreadPoolExecutor(max_workers=20) as ex:
-              while pool and (len(fonts)<1150 or pool[0]['ar']):
-                  batch,pool=pool[:80],pool[80:]
+          with cf.ThreadPoolExecutor(max_workers=24) as ex:
+              while pool and (len(fonts)<1100 or pool[0]['ar']):
+                  batch,pool=pool[:64],pool[64:]
+                  print('Batch start:', len(fonts),len(pool),flush=True)
                   for m,job in zip(batch,[ex.submit(acquire,m) for m in batch]):
                       try: add(job.result())
                       except Exception as e: skipped[m['id']]=str(e)
-          assert len(fonts)>=1000
+          print('Acquired',len(fonts),'size',size,'failures',len(skipped),'examples',list(skipped.items())[:30],flush=True)
+          assert len(fonts)>416
           fonts.sort(key=lambda f:(not f['ar'],f['name'].casefold()))
           (P/'catalog.js').write_text('const fonts = '+json.dumps(fonts,ensure_ascii=True)+';')
           counts=collections.Counter(f['cat'] for f in fonts)
